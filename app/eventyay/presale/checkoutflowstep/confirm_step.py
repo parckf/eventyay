@@ -61,6 +61,13 @@ class ConfirmStep(CartMixin, AsyncAction, TemplateFlowStep):
         self.cart_session['shown_total'] = str(ctx['cart']['total'])
 
         email = self.cart_session.get('contact_form_data', {}).get('email')
+        if (
+            email
+            and email != consts.EVENTYAY_EMAIL_NONE_VALUE
+            and self.request.user.is_authenticated
+            and self.request.user.email
+        ):
+            email = self.request.user.email
         if email and email != consts.EVENTYAY_EMAIL_NONE_VALUE:
             ctx['contact_info'] = [
                 (_('E-mail'), email),
@@ -130,16 +137,20 @@ class ConfirmStep(CartMixin, AsyncAction, TemplateFlowStep):
                         )
                     return redirect(self.get_error_url())
 
+        contact_form_data = dict(self.cart_session.get('contact_form_data', {}))
+        if request.user.is_authenticated and request.user.email:
+            email = request.user.email
+            if 'email' in contact_form_data:
+                contact_form_data['email'] = email
+        else:
+            email = self.cart_session.get('email')
+
         meta_info = {
-            'contact_form_data': self.cart_session.get('contact_form_data', {}),
+            'contact_form_data': contact_form_data,
             'confirm_messages': [str(m) for m in self.confirm_messages.values()],
         }
         for receiver, response in order_meta_from_request.send(sender=request.event, request=request):
             meta_info.update(response)
-
-        email = self.cart_session.get('email')
-        if not email and request.user.is_authenticated:
-            email = request.user.email
 
         return self.do(
             self.request.event.id,

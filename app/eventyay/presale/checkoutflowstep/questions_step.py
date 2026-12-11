@@ -81,9 +81,14 @@ class QuestionsStep(QuestionsViewMixin, CartMixin, TemplateFlowStep):
     @cached_property
     def contact_form(self):
         wd = self.cart_session.get('widget_data', {})
+        authenticated_email = (
+            self.request.user.email
+            if self.request.user.is_authenticated and self.request.user.email
+            else ''
+        )
         initial = {
             'email': (
-                (self.request.user.email if self.request.user.is_authenticated else '')
+                authenticated_email
                 or self.cart_session.get('email', '')
                 or wd.get('email', '')
             ),
@@ -94,6 +99,9 @@ class QuestionsStep(QuestionsViewMixin, CartMixin, TemplateFlowStep):
         override_sets = self._contact_override_sets
         for overrides in override_sets:
             initial.update({k: v['initial'] for k, v in overrides.items() if 'initial' in v})
+
+        if authenticated_email:
+            initial['email'] = authenticated_email
 
         f = ContactForm(
             data=self.request.POST if self.request.method == 'POST' else None,
@@ -109,6 +117,15 @@ class QuestionsStep(QuestionsViewMixin, CartMixin, TemplateFlowStep):
             for fname, val in overrides.items():
                 if 'disabled' in val and fname in f.fields:
                     f.fields[fname].disabled = val['disabled']
+
+        if authenticated_email:
+            if 'email' in f.fields:
+                f.fields['email'].disabled = True
+                f.fields['email'].widget.attrs.pop('autofocus', None)
+                f.fields['email'].help_text = _(
+                    'Order confirmations and ticket links will be sent to your account email address.'
+                )
+            f.fields.pop('email_repeat', None)
 
         return f
 
@@ -200,13 +217,20 @@ class QuestionsStep(QuestionsViewMixin, CartMixin, TemplateFlowStep):
                 _('We had difficulties processing your input. Please review the errors below.'),
             )
             return self.render()
-        if 'email' in self.contact_form.cleaned_data:
+        authenticated_email = (
+            request.user.email
+            if request.user.is_authenticated and request.user.email
+            else ''
+        )
+        if authenticated_email:
+            self.cart_session['email'] = authenticated_email
+        elif 'email' in self.contact_form.cleaned_data:
             self.cart_session['email'] = self.contact_form.cleaned_data['email']
-        elif request.user.is_authenticated and request.user.email:
-            self.cart_session['email'] = request.user.email
         else:
             self.cart_session.pop('email', None)
         d = dict(self.contact_form.cleaned_data)
+        if authenticated_email and 'email' in d:
+            d['email'] = authenticated_email
         if d.get('phone'):
             d['phone'] = str(d['phone'])
         self.cart_session['contact_form_data'] = d
